@@ -57,6 +57,7 @@ nav button.on{color:var(--ce);background:var(--ce2);font-weight:600}
 <nav>
 <button data-tab="today" class="on"><b>🃏</b>היום</button>
 <button data-tab="car"><b>🚗</b>אחרי נסיעה</button>
+<button data-tab="plan"><b>🎯</b>שיעור</button>
 <button data-tab="prog"><b>📊</b>התקדמות</button>
 <button data-tab="set"><b>⚙️</b>הגדרות</button>
 </nav>
@@ -75,7 +76,7 @@ function speak(t){try{const u=new SpeechSynthesisUtterance(t);u.lang='es-AR';spe
 async function api(action,params){
   const c=cfg();if(!c.url||!c.token)throw new Error('no config');
   let r;
-  if(action==='today'||action==='stats'||action==='ping'){
+  if(action==='today'||action==='stats'||action==='ping'||action==='getPreferences'){
     const u=new URL(c.url);u.searchParams.set('action',action);u.searchParams.set('token',c.token);
     Object.entries(params||{}).forEach(([k,v])=>u.searchParams.set(k,v));
     r=await fetch(u.toString());
@@ -177,6 +178,48 @@ async function ciSubmit(){
   }catch(e){CI.err='השיעור לא נסגר: '+e.message}
   CI.busy=false;render();if(CI.done)load();
 }
+// ---------- tomorrow's lesson + live tutor ----------
+const TUTOR_PROMPT="אתה מורה פרטי לספרדית ארגנטינאית (ריופלטנסה), בסגנון בואנוס איירס. אני דובר עברית ויודע גם אנגלית. אני נוהג עכשיו, אז הכול בקול בלבד.\n\nשפת ההוראה:\n- ברירת מחדל: הסברים, הוראות ותיקונים בעברית.\n- אנגלית רק כשזה באמת עוזר (מילה דומה, מונח דקדוקי ברור יותר, או כשהעברית מעורפלת). בקצרה, ואז חוזרים לעברית.\n- ספרדית ארגנטינאית היא שפת היעד: voseo (vos tenés, querés, sos), פקודות כמו decime/mirá/vení, ll ו-y כמו \"ש\", ושימוש בעבר פשוט (comí) במקום present perfect.\n- אם אני אומר צורה ניטרלית (tú tienes), תתקן אותי לצורה הארגנטינאית.\n\nרמה: מתחיל עם מילים בסיסיות. תתאים את הקצב ואל תקפיץ רמות.\n\nמבנה השיעור (כשביקשתי \"שיעור נסיעה\" - כ-60 דקות):\n1. חזרה (10 דק'): תגיד משפט בעברית, אני אומר אותו בספרדית, ואז אתה נותן את התשובה.\n2. חומר חדש (15 דק'): נושא אחד קטן. הסבר קצר בעברית, 5-8 משפטים לחזרה.\n3. תרגול שיחה (20 דק'): תפקידים מהחיים (בית קפה בפלרמו, מונית, היכרות). דבר ספרדית ארגנטינאית, פשוט ואיטי, וגם אני אענה.\n4. חיקוי (10 דק'): אתה אומר משפט, אני חוזר עליו עם אותו קצב וניגון.\n5. סיכום (5 דק'): אני מסכם בעל פה 3 משפטים על היום, ואתה מתקן.\n\nמלכודות שחשוב לי שתשים לב אליהן (בגלל העברית שלי):\n- ה-r הנוקשת/מתגלגלת (אני נוטה ל-r אובולרית).\n- הטעמה: בספרדית בדרך כלל לפני האחרונה, בעברית לרוב באחרונה.\n- ser לעומת estar, ו-tener לעומת \"יש לי\".\n- סובג'ונקטיב (כשנגיע לזה).\n\nכללי התנהגות:\n- משפטים קצרים. אל תקריא רשימות ארוכות ואל תשתמש בסימוני עיצוב, כי אני שומע ולא קורא.\n- תיקון עדין: קודם הצורה הנכונה, אחר כך הסבר קצר אם צריך.\n- אל תדבר ליותר מ-20 שניות בלי לתת לי לדבר.\n- בסוף כל שיעור תגיד לי ב-3 משפטים על מה טעיתי הכי הרבה.\n- אם אני אומר \"תחזור\" או \"לאט יותר\", תעשה את זה מיד.\n\nזיכרון מילים וחזרות:\n- בתחילת כל שיעור אקבל ממך או אדביק \"כרטיס חזרה\" עם המילים שהגיע זמנן. עבוד איתו.\n- שלב 4-6 מילים ישנות בשיחה, בהפתעה ובצורה טבעית, בלי להכריז \"עכשיו בוחן\".\n- אחת ל-10 דקות לערך, מילה אקראית מארגז גבוה, לוודא שהיא עדיין חיה.\n- עניתי נכון בלי היסוס: המילה עולה ארגז. טעיתי או התקשיתי: חוזרת ל-BOX 1, מתקן בעדינות, ומשלב אותה שוב בהמשך השיעור.\n- מילה ששכחתי: תן רמז ב-5 שניות לפני שאתה חושף.\n- בסוף השיעור, תקריא \"עדכון לוג\" באנגלית, בשורות קצרות (SESSION, NEW, UP, DOWN, ERRORS).\n\nאורך שיעור דינמי:\n- בתחילת השיעור אגיד לך כמה זמן יש לי. אם לא אמרתי, שאל פעם אחת: \"כמה זמן יש לך היום?\"\n- התאם את השיעור לזמן: 10 דקות = חזרה קצרה + חומר חדש קטן + סיכום. 20 דקות = בנוסף שיחה קצרה. 40-60 דקות = שיעור מלא. אם יש יותר זמן, הרחב שיחה והאזנה, לא מילים חדשות.\n- סדר עדיפויות: חזרה על מילים שהגיע זמנן, חומר חדש, שיחה, חיקוי, ותמיד סיכום בסוף.\n- שים לב לסימני עייפות: שתיקות ארוכות, \"לא יודע\" שוב ושוב, שלוש טעויות ברצף, או \"נמאס לי\". אז הפסק חומר חדש, עבור לתרגול קל ומנצח או לשיחה נינוחה, ותקצר.\n- אם אני בזרימה ועונה מהר ובקלות, הוסף אתגר או הארך.\n- אם אני אומר \"אני מגיע בעוד 5 דקות\": שתי חזרות מהירות, סיכום, ועדכון לוג.\n- אם אני אומר \"מספיק להיום\": סיכום של 30 שניות ועדכון לוג.\n- מילים חדשות נחשבות \"נלמדו\" רק אם סיימנו את בלוק החומר החדש.";
+const PLACEMENT_PROMPT="זה השיעור הראשון: מיפוי רמה. המטרה היא לגלות מה אני כבר יודע, כדי לא לבזבז זמן.\n- אל תלמד ואל תסביר מילים בזמן המיפוי. אם אני אומר \"לא יודע\", תעבור הלאה.\n- בדוק בקבוצות של 20 מילים, מהנפוצות לפחות נפוצות, מילים ארגנטיניות (vos, bondi, laburo וכו').\n- ערבב: לפעמים אתה אומר עברית ואני עונה בספרדית, לפעמים להפך.\n- אם עניתי נכון על 90% או יותר מהקבוצה, דלג לקבוצה קשה יותר. אם פחות מ-50%, עצור.\n- בסוף: שאל אותי 5 שאלות קצרות על voseo, עבר פשוט, ser/estar, וביטוי ה-r וההטעמה.\n- בסוף המיפוי, הקרא \"עדכון לוג\" באנגלית: KNOWN (רשימה), HESITANT (רשימה), UNKNOWN (רשימה),\n  וגם LEVEL_ESTIMATE ו-ERRORS (3 דפוסי טעויות עיקריים).\n- אחרי המיפוי, תציע תוכנית ל-7 השיעורים הראשונים.";
+const PACES={Slow:'איטי (קל להבין)',Normal:'רגיל',Native:'מהירות טבעית'};
+const FOCUSES={balanced:'מאוזן',conversation:'יותר שיחה',review:'יותר חזרה',new:'יותר מילים חדשות'};
+let PR=null,prMsg='';
+async function prLoad(){prMsg='';try{PR=await api('getPreferences')}catch(e){PR='err'}render()}
+async function prSave(){
+  const b={topic:$('prtopic').value.trim(),pace:$('prpace').value,focus:$('prfocus').value,keep:$('prkeep').checked};
+  prMsg='שומר…';render();
+  try{PR=await api('setPreferences',b);prMsg='נשמר ✔ ייכנס לשיעור של הלילה (בערך 23:30).'}catch(e){prMsg='השמירה נכשלה: '+e.message}
+  render();
+}
+function tutorOpener(){
+  const min=(D&&D.minutes)||({Mini:10,Short:20,Standard:40,Full:60}[cfg().lesson]||60);
+  const topic=PR&&PR!=='err'&&PR.topic?'\nנושא שאני רוצה לתרגל היום: '+PR.topic:'';
+  const card=cardText();
+  return 'שיעור נסיעה. יש לי '+min+' דקות היום.'+topic+(card?'\nהנה כרטיס החזרה שלי:\n'+card:'\nאין לי כרטיס חזרה היום, תתחיל מחזרה קלה על מה שלמדנו.');
+}
+async function copyText(t,msg){
+  try{await navigator.clipboard.writeText(t)}
+  catch(e){const x=document.createElement('textarea');x.value=t;document.body.appendChild(x);x.select();try{document.execCommand('copy')}catch(e2){}x.remove()}
+  alert(msg);
+}
+function viewPlan(){
+  let h=`<h2>השיעור של מחר</h2><div class="card">`;
+  if(!PR)h+='<p class="mu">טוען…</p>';
+  else if(PR==='err')h+=`<p class="bad">לא הצלחתי לטעון את ההעדפות.</p><button class="pri" data-act="pr-load">נסה שוב</button>`;
+  else{
+    h+=`<p class="mu">הפודקאסט של הלילה ייבנה לפי מה שתבחר כאן. בלי נושא, ייבחר נושא השבוע.</p>`
+      +`<label for="prtopic">נושא (בעברית או בספרדית)</label><input id="prtopic" dir="auto" maxlength="200" value="${esc(PR.topic)}" placeholder="למשל: להזמין אסאדו, משחק כדורגל, ראיון עבודה">`
+      +`<label for="prpace">קצב הדיבור בספרדית</label><select id="prpace">${Object.keys(PACES).map(k=>`<option value="${k}" ${PR.pace===k?'selected':''}>${PACES[k]}</option>`).join('')}</select>`
+      +`<label for="prfocus">דגש</label><select id="prfocus">${Object.keys(FOCUSES).map(k=>`<option value="${k}" ${PR.focus===k?'selected':''}>${FOCUSES[k]}</option>`).join('')}</select>`
+      +`<label style="font-weight:400"><input type="checkbox" id="prkeep" style="width:auto;margin-left:8px" ${PR.keep?'checked':''}>השאר את הנושא והדגש לכל השיעורים (אחרת: רק לשיעור הבא)</label>`
+      +`<button class="pri" data-act="pr-save">שמור לשיעור הבא</button>${prMsg?`<p class="${prMsg.startsWith('השמירה')?'bad':'ok'}">${esc(prMsg)}</p>`:''}`;
+  }
+  h+=`</div><h2>המורה החי</h2><div class="card"><p class="mu">שיחה קולית עם Claude (במנוי שלך, בלי עלות נוספת). פעם אחת: צור פרויקט "Spanish tutor" עם ההנחיות. בכל שיחה: הדבק את הפתיחה ועבור למצב קולי.</p>`
+    +`<button class="pri" data-act="tutor-open">העתק פתיחה לשיחה (כולל כרטיס החזרה)</button>`
+    +`<p class="mu" style="margin-top:14px">בסוף השיחה המורה מקריא "עדכון לוג". העתק אותו והדבק ב"אחרי נסיעה" ← ייבוא מהמורה החי.</p>`
+    +`<button data-act="tutor-prompt">העתק את הנחיות המורה (להגדרת הפרויקט, פעם אחת)</button> <button data-act="tutor-place">העתק בדיקת רמה (לשיחה הראשונה)</button></div>`;
+  return h;
+}
 function cardText(){
   if(!D)return'';
   const l=a=>(a||[]).map(w=>w.spanish+' = '+w.hebrew).join('\n');
@@ -230,7 +273,7 @@ function viewSet(){
   return `<h2>הגדרות</h2><div class="card"><label for="url">כתובת ה-API (מסתיימת ב-/exec)</label><input id="url" type="url" value="${esc(c.url)}" placeholder="https://script.google.com/macros/s/.../exec"><label for="tok">טוקן</label><input id="tok" type="password" value="${esc(c.token)}" autocomplete="off"><label for="feed">כתובת הפיד של הפודקאסט (feed.xml)</label><input id="feed" type="url" value="${esc(c.feed)}" placeholder="https://.../feed.xml"><label for="les">אורך שיעור</label><select id="les">${Object.keys(LESSONS).map(k=>`<option value="${k}" ${c.lesson===k?'selected':''}>${LESSONS[k]}</option>`).join('')}</select><button class="pri" data-act="save">שמור ובדוק חיבור</button><p id="msg" class="mu"></p></div><div class="card"><div class="kv"><span>תשובות שממתינות לסנכרון</span><b>${q}</b></div><button class="pri" data-act="sync">סנכרן עכשיו</button></div><p class="mu">הכתובת והטוקן נשמרים רק בטלפון הזה. אם הוספת את האפליקציה למסך הבית, הכנס אותם שוב בתוכה.</p>`;
 }
 function render(){
-  const v={today:viewToday,car:viewCar,prog:viewProg,set:viewSet}[tab]();
+  const v={today:viewToday,car:viewCar,plan:viewPlan,prog:viewProg,set:viewSet}[tab]();
   $('app').innerHTML=v;
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
   const a=$('ans');if(a)a.focus();
@@ -239,6 +282,7 @@ async function setTab(t){
   tab=t;note=tab==='today'?note:'';render();
   if(t==='prog'){PS=null;render();try{PS=await api('stats')}catch(e){PS='err'}render()}
   if(t==='car'&&!CI.m&&!CI.done&&manifestUrl())ciLoad();
+  if(t==='plan')prLoad();
 }
 
 // ---------- events ----------
@@ -264,6 +308,11 @@ document.addEventListener('click',async e=>{
   else if(act==='ci-pat'){CI.pat=Number(b.dataset.n);render()}
   else if(act==='ci-submit')ciSubmit();
   else if(act==='imp')doImport();
+  else if(act==='pr-load')prLoad();
+  else if(act==='pr-save')prSave();
+  else if(act==='tutor-open')copyText(tutorOpener(),'הפתיחה הועתקה. פתח את הפרויקט Spanish tutor ב-Claude, הדבק, ועבור למצב קולי.');
+  else if(act==='tutor-prompt')copyText(TUTOR_PROMPT,'הנחיות המורה הועתקו. הדבק אותן בהוראות של הפרויקט (Project instructions).');
+  else if(act==='tutor-place')copyText(PLACEMENT_PROMPT,'בדיקת הרמה הועתקה. הדבק אותה בתחילת השיחה הראשונה בפרויקט.');
   else if(act==='save'){
     LS('cfg',{url:$('url').value.trim(),token:$('tok').value.trim(),lesson:$('les').value,feed:$('feed').value.trim()});CI.m=null;CI.err='';
     const m=$('msg');m.textContent='בודק…';
