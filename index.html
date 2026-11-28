@@ -56,7 +56,7 @@ nav button.on{color:var(--ce);background:var(--ce2);font-weight:600}
 <main id="app"></main>
 <nav>
 <button data-tab="today" class="on"><b>🃏</b>היום</button>
-<button data-tab="car"><b>🚗</b>מהנסיעה</button>
+<button data-tab="car"><b>🚗</b>אחרי נסיעה</button>
 <button data-tab="prog"><b>📊</b>התקדמות</button>
 <button data-tab="set"><b>⚙️</b>הגדרות</button>
 </nav>
@@ -64,7 +64,7 @@ nav button.on{color:var(--ce);background:var(--ce2);font-weight:600}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const LS=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
-const cfg=()=>Object.assign({url:'',token:'',lesson:'Full'},LS('cfg')||{});
+const cfg=()=>Object.assign({url:'',token:'',lesson:'Full',feed:''},LS('cfg')||{});
 const LESSONS={Mini:'קצר מאוד (10 דק׳)',Short:'קצר (20 דק׳)',Standard:'רגיל (40 דק׳)',Full:'מלא (60 דק׳)'};
 const uid=()=>(window.crypto&&crypto.randomUUID)?crypto.randomUUID():'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);
 const shuffle=a=>{const x=a.slice();for(let i=x.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[x[i],x[j]]=[x[j],x[i]]}return x};
@@ -124,7 +124,7 @@ function viewToday(){
   if(status==='noconfig')return `<div class="card"><h2>ברוך הבא 👋</h2><p>כדי להתחיל, חבר את האפליקציה לגיליון שלך בלשונית ההגדרות.</p><button class="pri" data-act="goset">להגדרות</button></div>`;
   if(status==='loading'&&!D)return `<div class="card"><p>טוען את המילים של היום…</p></div>`;
   if(!D)return `<div class="card"><p class="bad">לא הצלחתי להתחבר.</p><p class="mu">בדוק את כתובת ה-API ואת הטוקן בהגדרות.</p><button class="pri" data-act="reload">נסה שוב</button></div>`;
-  let h=`<div class="row sp"><span class="mu">שיעור ${esc(D.session)} · ${esc(LESSONS[D.lesson]||D.lesson)}</span><span class="mu">${status==='offline'?'לא מקוון (נתונים שמורים)':status==='loading'?'מעדכן…':''}</span></div>`;
+  let h=`<div class="row sp"><span class="mu">שיעור ${esc(D.session)} · ${esc(LESSONS[D.lesson]||D.lesson)} <button data-act="copycard" style="padding:2px 8px;font-size:13px">העתק כרטיס חזרה</button></span><span class="mu">${status==='offline'?'לא מקוון (נתונים שמורים)':status==='loading'?'מעדכן…':''}</span></div>`;
   if(!items.length)return h+`<div class="card"><h2>אין כרגע מילים לחזרה 🎉</h2><p class="mu">הגיע הזמן לנסיעה, או לקרוא משהו.</p><button class="pri" data-act="reload">רענן</button></div>`;
   if(i>=items.length)return h+(note?`<div class="note">${note}</div>`:'')+`<div class="card"><h2>סיימת את הסבב 🎉</h2><p>✅ ${stats.ok} ידעתי &nbsp; 🤔 ${stats.mid} היסוס &nbsp; ❌ ${stats.bad} לא ידעתי</p><button class="pri" data-act="reload">בדוק אם יש עוד</button></div>`;
   const it=items[i],w=it.w;
@@ -150,11 +150,72 @@ function viewToday(){
   }
   return h+'</div>';
 }
+let CI={m:null,err:'',variant:'Full',states:{},frac:100,pat:2,busy:false,done:null},impText='',impRes='';
+const STL={correct:'ידעתי',hesitant:'היסוס',wrong:'לא ידעתי'},NEXT={correct:'hesitant',hesitant:'wrong',wrong:'correct'};
+function manifestUrl(){const f=cfg().feed.trim();return f?f.replace(/feed\.xml.*$/,'manifest.json'):''}
+function ciIds(){if(!CI.m)return[];const v=(CI.m.variants||{})[CI.variant]||{};return[...new Set([...(v.review_ids||[]),...(v.new_ids||[])])]}
+function ciTaken(){const ids=ciIds();return ids.slice(0,Math.ceil(ids.length*CI.frac/100))}
+async function ciLoad(){
+  const u=manifestUrl();CI.err='';CI.done=null;
+  if(!u){CI.err='noFeed';render();return}
+  try{const r=await fetch(u+'?t='+Date.now());if(!r.ok)throw new Error(r.status);CI.m=await r.json();
+    const vs=Object.keys(CI.m.variants||{});CI.variant=vs.includes('Full')?'Full':vs[0];CI.states={};CI.frac=100}
+  catch(e){CI.m=null;CI.err='לא הצלחתי לטעון את השיעור האחרון. בדוק את כתובת הפיד בהגדרות.'}
+  render();
+}
+async function ciSubmit(){
+  if(CI.busy||!CI.m)return;CI.busy=true;CI.err='';render();
+  const m=CI.m,v=m.variants[CI.variant],taken=ciTaken(),newSet=new Set(v.new_ids||[]);
+  const q=LS('q')||[],have=new Set(q.map(e=>e.event_id));
+  taken.forEach(id=>{const eid='chk-'+m.session+'-'+id;if(!have.has(eid))q.push({event_id:eid,word_id:id,session:m.session,modality:'voice',direction:'he_es',result:CI.states[id]||'correct',response_ms:'',source:'app',timestamp:new Date().toISOString()})});
+  LS('q',q);
+  await flush();
+  if((LS('q')||[]).length){CI.err='אין חיבור כרגע. התשובות נשמרו בטלפון, נסה שוב בהמשך.';CI.busy=false;render();return}
+  try{
+    const r=await api('closeSession',{session:m.session,planned_min:v.minutes_target,actual_min:Math.round(v.minutes_actual*CI.frac/100),lesson_type:CI.variant,patience:CI.pat,topic:'podcast',words_introduced:taken.filter(id=>newSet.has(id)).length,finished:CI.frac===100?'all':'part',notes:'app check-in'});
+    CI.done={n:taken.length,already:!!r.already_logged,next:r.current_session};
+  }catch(e){CI.err='השיעור לא נסגר: '+e.message}
+  CI.busy=false;render();if(CI.done)load();
+}
+function cardText(){
+  if(!D)return'';
+  const l=a=>(a||[]).map(w=>w.spanish+' = '+w.hebrew).join('\n');
+  return 'SESSION '+D.session+'\nREVIEW:\n'+l((D.due||[]).concat(D.surprise||[]))+'\nNEW:\n'+l(D.new);
+}
+async function copyCard(){
+  const t=cardText();if(!t){alert('אין עדיין נתונים');return}
+  try{await navigator.clipboard.writeText(t)}
+  catch(e){const x=document.createElement('textarea');x.value=t;document.body.appendChild(x);x.select();try{document.execCommand('copy')}catch(e2){}x.remove()}
+  alert('כרטיס החזרה הועתק. הדבק אותו בשיחה עם המורה.');
+}
+async function doImport(){
+  if(!impText.trim())return;impRes='שולח…';render();
+  try{const r=await api('importLog',{text:impText});
+    impRes='נוספו '+r.new_words_added+' מילים, נרשמו '+r.reviews_accepted+' חזרות ('+r.reviews_duplicates+' כבר היו), '+r.errors_added+' טעויות.'+((r.unmatched_words||[]).length?' לא זוהו: '+r.unmatched_words.join(', '):'');impText='';load()}
+  catch(e){impRes='הייבוא נכשל: '+e.message}
+  render();
+}
 function viewCar(){
-  if(!D)return `<div class="card"><p>אין נתונים עדיין. חבר את האפליקציה בהגדרות.</p></div>`;
-  const L=D.heard_in_car||[];
-  if(!L.length)return `<h2>מהנסיעה</h2><div class="card"><p class="mu">עדיין אין מילים מהנסיעה. אחרי שיעור שנרשם עם בדיקות בעל פה, הן יופיעו כאן כתובות.</p></div>`;
-  return `<h2>מילים ששמעת בנסיעה</h2><p class="mu">שיעור ${esc(D.heard_session)}. קרא אותן, שמע אותן, וחבר בין הצליל לכתיב.</p>`+L.map(w=>`<div class="card"><div class="row sp"><b class="es" style="font-size:26px">${esc(w.spanish)}</b><button data-say="${esc(w.spanish)}" aria-label="השמע">🔊</button></div><div class="he">${esc(w.hebrew)}</div><p class="ex">${esc(w.example)}</p></div>`).join('');
+  let h=`<h2>אחרי הנסיעה</h2><div class="card"><b>סיכום השיעור מהפודקאסט</b>`;
+  if(CI.err==='noFeed')h+=`<p class="mu">כדי לסכם שיעור, הוסף את כתובת הפיד בהגדרות.</p><button class="pri" data-act="goset">להגדרות</button>`;
+  else if(CI.done)h+=`<p class="ok">נרשמו ${esc(CI.done.n)} מילים${CI.done.already?' (השיעור כבר היה רשום)':''}. השיעור הבא: ${esc(CI.done.next)}.</p><button class="pri" data-act="ci-load">טען שיעור נוסף</button>`;
+  else if(!CI.m)h+=(CI.err?`<p class="bad">${esc(CI.err)}</p>`:'<p class="mu">טוען…</p>')+`<button class="pri" data-act="ci-load">טען את השיעור האחרון</button>`;
+  else{
+    const m=CI.m,vs=Object.keys(m.variants||{}),ids=ciIds(),taken=new Set(ciTaken()),W={};(m.words||[]).forEach(w=>W[w.id]=w);
+    h+=`<p class="mu">שיעור ${esc(m.session)} · ${esc(m.date)}${D&&D.session!==m.session?' · שים לב: זה לא השיעור הנוכחי בגיליון ('+esc(D.session)+')':''}</p><div class="row">`
+      +vs.map(k=>`<button data-act="ci-var" data-v="${esc(k)}" ${k===CI.variant?'class="pri" style="width:auto;margin:0"':''}>${esc(k)} · ${esc(m.variants[k].minutes_actual)} דק׳</button>`).join('')+'</div>';
+    h+=`<label for="frac">כמה מהשיעור שמעת?</label><select id="frac">${[100,75,50,25].map(x=>`<option value="${x}" ${CI.frac===x?'selected':''}>${x}%</option>`).join('')}</select>`;
+    h+=`<p class="mu" style="margin:10px 0 4px">הקש על מילה כדי לשנות: ידעתי, היסוס, לא ידעתי.</p>`;
+    h+=ids.map(id=>{const w=W[id]||{spanish:'#'+id,hebrew:''},st=CI.states[id]||'correct',on=taken.has(id);
+      return `<button class="opt ${st==='correct'?'':st==='wrong'?'wrong':'right'}" style="${on?'':'opacity:.4'}" data-act="ci-cycle" data-id="${esc(id)}"><span class="es" style="font-size:20px">${esc(w.spanish)}</span> <span class="mu">${esc(w.hebrew)}</span> <b style="float:left">${on?STL[st]:'לא שמעתי'}</b></button>`}).join('');
+    h+=`<p class="mu" style="margin:12px 0 4px">איך היה? (סבלנות)</p><div class="row">${[[1,'😣'],[2,'😐'],[3,'🙂']].map(([n,e])=>`<button data-act="ci-pat" data-n="${n}" ${CI.pat===n?'class="pri" style="width:auto;margin:0"':''}>${e}</button>`).join('')}</div>`;
+    if(CI.err)h+=`<p class="bad">${esc(CI.err)}</p>`;
+    h+=`<button class="pri" data-act="ci-submit" ${CI.busy?'disabled':''}>${CI.busy?'שולח…':'שלח וסגור שיעור'}</button>`;
+  }
+  h+=`</div><div class="card"><b>ייבוא מהמורה החי</b><p class="mu">הדבק את עדכון הלוג שהמורה הקריא (SESSION, NEW, UP, DOWN, ERRORS).</p><textarea id="imptxt" rows="5" style="width:100%;font:inherit;direction:ltr;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);padding:10px">${esc(impText)}</textarea><button class="pri" data-act="imp">ייבא</button>${impRes?`<p class="mu">${esc(impRes)}</p>`:''}</div>`;
+  const L=(D&&D.heard_in_car)||[];
+  if(L.length)h+=`<h2>מילים ששמעת בנסיעה</h2><p class="mu">שיעור ${esc(D.heard_session)}. קרא אותן, שמע אותן, וחבר בין הצליל לכתיב.</p>`+L.map(w=>`<div class="card"><div class="row sp"><b class="es" style="font-size:26px">${esc(w.spanish)}</b><button data-say="${esc(w.spanish)}" aria-label="השמע">🔊</button></div><div class="he">${esc(w.hebrew)}</div><p class="ex">${esc(w.example)}</p></div>`).join('');
+  return h;
 }
 const LAB={'Current session':'שיעור נוכחי','Total words':'סה״כ מילים','Due now (review)':'לחזרה עכשיו','In queue (not yet introduced)':'בתור ללימוד','Leeches (need a new approach)':'מילים עקשניות','Sessions logged (session 1 and up)':'שיעורים שנרשמו','Review events logged':'חזרות שנרשמו'};
 let PS=null;
@@ -166,7 +227,7 @@ function viewProg(){
 }
 function viewSet(){
   const c=cfg(),q=(LS('q')||[]).length;
-  return `<h2>הגדרות</h2><div class="card"><label for="url">כתובת ה-API (מסתיימת ב-/exec)</label><input id="url" type="url" value="${esc(c.url)}" placeholder="https://script.google.com/macros/s/.../exec"><label for="tok">טוקן</label><input id="tok" type="password" value="${esc(c.token)}" autocomplete="off"><label for="les">אורך שיעור</label><select id="les">${Object.keys(LESSONS).map(k=>`<option value="${k}" ${c.lesson===k?'selected':''}>${LESSONS[k]}</option>`).join('')}</select><button class="pri" data-act="save">שמור ובדוק חיבור</button><p id="msg" class="mu"></p></div><div class="card"><div class="kv"><span>תשובות שממתינות לסנכרון</span><b>${q}</b></div><button class="pri" data-act="sync">סנכרן עכשיו</button></div><p class="mu">הכתובת והטוקן נשמרים רק בטלפון הזה. אם הוספת את האפליקציה למסך הבית, הכנס אותם שוב בתוכה.</p>`;
+  return `<h2>הגדרות</h2><div class="card"><label for="url">כתובת ה-API (מסתיימת ב-/exec)</label><input id="url" type="url" value="${esc(c.url)}" placeholder="https://script.google.com/macros/s/.../exec"><label for="tok">טוקן</label><input id="tok" type="password" value="${esc(c.token)}" autocomplete="off"><label for="feed">כתובת הפיד של הפודקאסט (feed.xml)</label><input id="feed" type="url" value="${esc(c.feed)}" placeholder="https://.../feed.xml"><label for="les">אורך שיעור</label><select id="les">${Object.keys(LESSONS).map(k=>`<option value="${k}" ${c.lesson===k?'selected':''}>${LESSONS[k]}</option>`).join('')}</select><button class="pri" data-act="save">שמור ובדוק חיבור</button><p id="msg" class="mu"></p></div><div class="card"><div class="kv"><span>תשובות שממתינות לסנכרון</span><b>${q}</b></div><button class="pri" data-act="sync">סנכרן עכשיו</button></div><p class="mu">הכתובת והטוקן נשמרים רק בטלפון הזה. אם הוספת את האפליקציה למסך הבית, הכנס אותם שוב בתוכה.</p>`;
 }
 function render(){
   const v={today:viewToday,car:viewCar,prog:viewProg,set:viewSet}[tab]();
@@ -177,6 +238,7 @@ function render(){
 async function setTab(t){
   tab=t;note=tab==='today'?note:'';render();
   if(t==='prog'){PS=null;render();try{PS=await api('stats')}catch(e){PS='err'}render()}
+  if(t==='car'&&!CI.m&&!CI.done&&manifestUrl())ciLoad();
 }
 
 // ---------- events ----------
@@ -195,13 +257,22 @@ document.addEventListener('click',async e=>{
   else if(act==='learn'){step=1;t0=Date.now();render()}
   else if(act==='opt'){const k=Number(b.dataset.i);typed={ok:it.opts[k]===w.hebrew,pick:k};step=2;render()}
   else if(act==='nxopt')answer(w,'app_read','es_he',typed.ok?'correct':'wrong');
+  else if(act==='copycard')copyCard();
+  else if(act==='ci-load')ciLoad();
+  else if(act==='ci-var'){CI.variant=b.dataset.v;CI.states={};render()}
+  else if(act==='ci-cycle'){const id=b.dataset.id;CI.states[id]=NEXT[CI.states[id]||'correct'];render()}
+  else if(act==='ci-pat'){CI.pat=Number(b.dataset.n);render()}
+  else if(act==='ci-submit')ciSubmit();
+  else if(act==='imp')doImport();
   else if(act==='save'){
-    LS('cfg',{url:$('url').value.trim(),token:$('tok').value.trim(),lesson:$('les').value});
+    LS('cfg',{url:$('url').value.trim(),token:$('tok').value.trim(),lesson:$('les').value,feed:$('feed').value.trim()});CI.m=null;CI.err='';
     const m=$('msg');m.textContent='בודק…';
     try{await api('ping');m.className='ok';m.textContent='מחובר ✔';load()}
     catch(err){m.className='bad';m.textContent='החיבור נכשל: '+err.message}
   }else if(act==='sync'){const d=await flush();render();if(d)alert('סונכרנו '+d.accepted+' תשובות')}
 });
+document.addEventListener('input',e=>{if(e.target.id==='imptxt')impText=e.target.value});
+document.addEventListener('change',e=>{if(e.target.id==='frac'){CI.frac=Number(e.target.value);render()}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ans')document.querySelector('[data-act="chk"]').click()});
 window.addEventListener('online',()=>{flush()});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
